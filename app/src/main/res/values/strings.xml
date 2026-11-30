@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">PeakCountApp</string>
+    <string name="peak_count_result">Synthetic breaths: %1$d\nSample count: %2$d\nPeaks, default criteria: %3$d\nPeaks, minProminence 1500: %4$d</string>
 </resources>
