@@ -17,8 +17,8 @@
 
 ### 요구 사항
 
-- JDK 11
-- Android SDK 32
+- JDK 11 이상 (CI 이미지 기준. 로컬에서는 JDK 17로도 빌드됩니다)
+- Android SDK 34 (`peakcount`), 32 (`app`)
 - SDK Manager에서 설치한 NDK와 **CMake 3.18.1**
 
 ### Gradle 속성
@@ -44,7 +44,7 @@ nexusPassword=...
 ./gradlew :peakcount:connectedDebugAndroidTest   # 기기 필요
 ```
 
-테스트는 템플릿 예제뿐입니다. `app` 모듈도 빈 템플릿이라 `:peakcount`를 사용하지 않습니다.
+`peakcount/src/test`의 `PeakCriteriaTest`는 JVM에서 실행됩니다. 네이티브 동작을 검증하는 `PeakCountTest`는 `androidTest`에 있으므로 기기나 에뮬레이터가 필요합니다. `app` 모듈은 `:peakcount`를 사용하는 샘플 앱입니다.
 
 ## 의존성 추가
 
@@ -61,34 +61,45 @@ dependencies {
 ## 사용 방법
 
 ```kotlin
-val samples: List<Double> = buffer.toList()   // 빈 리스트를 넘기면 앱이 종료됩니다
+val samples: DoubleArray = buffer.toDoubleArray()
 
 val count: Int = PeakCount.peakCount(
     samples,
     0.01,   // substractAlpha: 기저선 제거용 EMA 계수
     0.05,   // emaAlpha: 평활화용 EMA 계수
 )
+
+// 판정 기준을 바꿀 때
+val strict = PeakCount.peakCount(samples, 0.01, 0.05, PeakCriteria(minProminence = 150.0))
 ```
 
 위 계수(0.01 / 0.05)는 `signalgo.cc`에 주석으로 남아 있는 원본 전처리 값입니다. 데이터에 맞게 조정하세요.
 
+`PeakCriteria`와 `DoubleArray`·판정 기준 오버로드는 `1.0.0` 다음 릴리스부터 포함됩니다.
+
+| 오버로드 | 용도 |
+|---|---|
+| `peakCount(List<Double>, substractAlpha, emaAlpha)` | 기존 API. 기본 판정 기준을 씁니다. |
+| `peakCount(List<Double>, substractAlpha, emaAlpha, PeakCriteria)` | 리스트 입력에 판정 기준을 지정합니다. |
+| `peakCount(DoubleArray, substractAlpha, emaAlpha[, PeakCriteria])` | 배열을 한 번에 네이티브로 복사합니다. 큰 입력에 권장합니다. |
+
 ### 피크 판정 기준
 
-판정 기준은 `signalgo.h`의 `get_peaks_count` 기본 인자에 고정되어 있고, Kotlin에서 바꿀 수 없습니다.
+`PeakCriteria`로 지정합니다. 값을 `null`로 두면 그 조건을 적용하지 않습니다. 기본값(`PeakCriteria.DEFAULT`)은 이전 버전에 고정되어 있던 값과 같습니다.
 
-| 항목 | 값 | 단위 |
+| 속성 | 기본값 | 단위 |
 |---|---|---|
-| 최소 prominence | 75.0 | 필터링 후 신호 값 |
-| 최대 prominence | 제한 없음 | |
-| 폭(width) | 15 ~ 250 | 샘플 수 |
-| wlen | 250 | 샘플 수 |
-| rel_height | 0.5 | |
+| `minProminence` | 75.0 | 필터링 후 신호 값 |
+| `maxProminence` | `null` (제한 없음) | 필터링 후 신호 값 |
+| `minWidth` ~ `maxWidth` | 15 ~ 250 | 샘플 수 |
+| `windowLength` (wlen) | 250 | 샘플 수 |
+| `relativeHeight` (rel_height) | 0.5 | |
 
-값의 크기와 샘플링 주기에 따라 결과가 크게 달라집니다. 다른 기준이 필요하면 C++ 코드를 수정해야 합니다.
+값의 크기와 샘플링 주기에 따라 결과가 크게 달라집니다. 음수, NaN, 최솟값이 최댓값보다 큰 경우, `windowLength` 1 이하는 `IllegalArgumentException`으로 거부됩니다.
 
 ### 주의
 
-- **빈 리스트**를 넘기면 네이티브 코드에서 앱이 종료됩니다.
+- 빈 입력은 0을 반환합니다. `null` 리스트나 `null` 원소는 `IllegalArgumentException`을 던집니다.
 - 호출한 스레드에서 동기적으로 계산합니다.
 - 파라미터 이름은 `substractAlpha`(오타 그대로)입니다.
 
@@ -96,15 +107,20 @@ val count: Int = PeakCount.peakCount(
 
 ```
 peakcount/
-  src/main/java/com/algorigo/peakcount/PeakCount.kt   JNI 선언
+  src/main/java/com/algorigo/peakcount/
+    PeakCount.kt          공개 API. 입력 검증과 List → DoubleArray 변환
+    PeakCriteria.kt       판정 기준과 기본값
+    NativePeakCounter.kt  JNI 선언 (consumer-rules.pro가 이름을 유지)
   src/main/cpp/
-    peakcount.cpp     JNI 진입점 (List<Double> → std::vector, 필터 → 피크 카운트)
-    signalgo.h/.cc    EMA, find_peaks 이식 코드 (원본 저장소에서 복사)
+    peakcount.cpp         JNI 어댑터 (배열 복사, 예외 변환)
+    peak_pipeline.h/.cc   기저선 제거·평활화를 한 번에 처리하고 피크 수를 셉니다
+    signalgo.h/.cc        EMA, find_peaks 이식 코드 (원본 저장소에서 복사)
     CMakeLists.txt
-app/                  빈 템플릿 앱 (com.algorigo.peakcount.test)
+app/                      샘플 앱 (com.algorigo.peakcount.test)
+docs/performance.md       성능 개선의 등가성 증명과 측정 결과
 ```
 
-`signalgo.*`는 예전에 git submodule이었다가 파일로 복사되었습니다. 원본이 바뀌면 직접 다시 복사해야 합니다.
+`signalgo.*`는 예전에 git submodule이었다가 파일로 복사되었습니다. 원본이 바뀌면 직접 다시 복사해야 합니다. 이 저장소의 `signalgo.cc`는 내부 함수가 입력을 복사하지 않도록 `const` 참조로 바꾼 상태이므로, 다시 복사할 때 이 변경을 유지하세요.
 
 ## 릴리즈
 
