@@ -1,9 +1,14 @@
+// JNI adapter: converts Java arguments, runs the native pipeline, and turns C++ failures
+// into Java exceptions. The algorithm lives in peak_pipeline and signalgo.
 #include <jni.h>
+
 #include <exception>
-#include <string>
 #include <utility>
 #include <vector>
-#include "signalgo.h"
+
+#include "peak_pipeline.h"
+
+static_assert(sizeof(jdouble) == sizeof(double), "jdouble must match double");
 
 namespace {
 
@@ -21,65 +26,40 @@ void throwJavaException(JNIEnv* env, const char* className, const char* message)
 } // namespace
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_algorigo_peakcount_PeakCount_peakCount(
+Java_com_algorigo_peakcount_NativePeakCounter_countPeaks(
         JNIEnv* env,
-        jclass /* this */,
-        jobject values,
+        jclass /* clazz */,
+        jdoubleArray samples,
         jdouble subtractAlpha,
-        jdouble emaAlpha) {
+        jdouble emaAlpha,
+        jdouble minProminence,
+        jdouble maxProminence,
+        jdouble minWidth,
+        jdouble maxWidth,
+        jint windowLength,
+        jdouble relativeHeight) {
 
-    if (values == nullptr) {
-        throwJavaException(env, "java/lang/IllegalArgumentException", "List must not be null");
+    if (samples == nullptr) {
+        throwJavaException(env, "java/lang/IllegalArgumentException", "Array must not be null");
         return 0;
     }
 
     try {
-        jclass jclassList = env->GetObjectClass(values);
-        jmethodID jmethodIdSize = env->GetMethodID(jclassList, "size", "()I");
-        jmethodID jmethodIdGet = env->GetMethodID(jclassList, "get", "(I)Ljava/lang/Object;");
-        env->DeleteLocalRef(jclassList);
-        if (env->ExceptionCheck()) {
+        const jsize size = env->GetArrayLength(samples);
+        if (size <= 0) {
             return 0;
         }
 
-        const jint size = env->CallIntMethod(values, jmethodIdSize);
-        if (env->ExceptionCheck() || size <= 0) {
-            return 0;
-        }
-
-        jclass jclassDouble = env->FindClass("java/lang/Double");
-        if (jclassDouble == nullptr) {
-            return 0;
-        }
-        jmethodID jmethodIdDoubleValue = env->GetMethodID(jclassDouble, "doubleValue", "()D");
-        env->DeleteLocalRef(jclassDouble);
-        if (env->ExceptionCheck()) {
-            return 0;
-        }
-
+        // One bulk copy; the pipeline filters this buffer in place.
         std::vector<double> data(static_cast<size_t>(size));
-        for (jint index = 0; index < size; ++index) {
-            jobject jdoubleObject = env->CallObjectMethod(values, jmethodIdGet, index);
-            if (env->ExceptionCheck()) {
-                return 0;
-            }
-
-            if (jdoubleObject == nullptr) {
-                std::string message = "List contains null at index " + std::to_string(index);
-                throwJavaException(env, "java/lang/IllegalArgumentException", message.c_str());
-                return 0;
-            }
-
-            data[index] = env->CallDoubleMethod(jdoubleObject, jmethodIdDoubleValue);
-            env->DeleteLocalRef(jdoubleObject);
-            if (env->ExceptionCheck()) {
-                return 0;
-            }
+        env->GetDoubleArrayRegion(samples, 0, size, data.data());
+        if (env->ExceptionCheck()) {
+            return 0;
         }
 
-        auto subtracted = signalgo::subtract_ema(std::move(data), subtractAlpha);
-        auto ema = signalgo::ema(std::move(subtracted), emaAlpha);
-        return signalgo::get_peaks_count(size, ema.data());
+        const peakcount::PeakCriteria criteria{
+                minProminence, maxProminence, minWidth, maxWidth, windowLength, relativeHeight};
+        return peakcount::count_peaks(std::move(data), subtractAlpha, emaAlpha, criteria);
     } catch (const std::exception& e) {
         throwJavaException(env, "java/lang/RuntimeException", e.what());
         return 0;
