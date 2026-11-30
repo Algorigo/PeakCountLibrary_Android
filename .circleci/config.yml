@@ -2,7 +2,8 @@ version: 2
 jobs:
   build:
     docker:
-      - image: ccistaging/android:api-30-ndk
+      # JDK 21 by default (AGP 9.5 / Gradle 9.9 need 17+); NDK 30.0.16248370, CMake 4.1.2 and android-37 are preinstalled.
+      - image: cimg/android:2026.11.4-ndk
     steps:
       - checkout
       - run:
@@ -11,15 +12,11 @@ jobs:
           name: Git Submodule update
       - run:
           command: |
-            sdkmanager "system-images;android-29;default;x86"
-          name: Install system image "system-images;android-29;default;x86"
-      - run:
-          command: |
             find . -name 'build.gradle' | sort | xargs cat |
             shasum | awk '{print $1}' > ./tmp_gradle_cache_seed
           name: Generate cache checksum
       - restore_cache:
-          key: gradle-v1a-{{ arch }}-{{ checksum "./tmp_gradle_cache_seed" }}
+          key: gradle-v2-{{ arch }}-{{ checksum "./tmp_gradle_cache_seed" }}
           name: Restore gradle cache
       - run:
           name: gradle.property
@@ -33,7 +30,7 @@ jobs:
           no_output_timeout: 30m
           name: 'Run: ./gradlew build'
       - save_cache:
-          key: gradle-v1a-{{ arch }}-{{ checksum "./tmp_gradle_cache_seed" }}
+          key: gradle-v2-{{ arch }}-{{ checksum "./tmp_gradle_cache_seed" }}
           name: Save gradle cache
           paths:
             - ~/.gradle/caches
@@ -55,13 +52,14 @@ jobs:
     resource_class: medium
   deploy:
     docker:
-      - image: ccistaging/android:api-30-ndk
+      # JDK 21 by default (AGP 9.5 / Gradle 9.9 need 17+); NDK 30.0.16248370, CMake 4.1.2 and android-37 are preinstalled.
+      - image: cimg/android:2026.11.4-ndk
     working_directory: ~/code
     steps:
       - attach_workspace:
           at: .
       - restore_cache:
-          key: gradle-v1a-{{ arch }}-{{ checksum "./tmp_gradle_cache_seed" }}
+          key: gradle-v2-{{ arch }}-{{ checksum "./tmp_gradle_cache_seed" }}
           name: Restore gradle cache
       - restore_cache:
           key: gradle-properties-${CIRCLE_WORKFLOW_ID}

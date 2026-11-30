@@ -43,7 +43,7 @@ typedef struct {
   std::vector<int> widths;
 } peak_properties;
 
-static peak_properties _local_maxima_1d(std::vector<double> x) {
+static peak_properties _local_maxima_1d(const std::vector<double> &x) {
   peak_properties props;
 
   int i = 1; // Pointer to current sample, first one can't be maxima
@@ -71,8 +71,8 @@ static peak_properties _local_maxima_1d(std::vector<double> x) {
   return props;
 }
 
-static peak_properties _peak_prominences(std::vector<double> x,
-                                         std::vector<int> peaks,
+static peak_properties _peak_prominences(const std::vector<double> &x,
+                                         const std::vector<int> &peaks,
                                          const double min_prominence,
                                          const double max_prominence,
                                          const int wlen) {
@@ -130,17 +130,17 @@ static peak_properties _peak_prominences(std::vector<double> x,
   return props;
 }
 
-static peak_properties _peak_widths(std::vector<double> x,
-                                    peak_properties props_,
+static peak_properties _peak_widths(const std::vector<double> &x,
+                                    const peak_properties &props_,
                                     const double min_width,
                                     const double max_width,
                                     const double rel_height) {
   peak_properties props;
 
-  auto peaks = props_.peaks;
-  auto prominences = props_.prominences;
-  auto left_bases = props_.left_bases;
-  auto right_bases = props_.right_bases;
+  const auto &peaks = props_.peaks;
+  const auto &prominences = props_.prominences;
+  const auto &left_bases = props_.left_bases;
+  const auto &right_bases = props_.right_bases;
 
   for (int p = 0; p < peaks.size(); p++) {
     int peak = peaks[p];
