@@ -10,16 +10,16 @@
 
 - 배포 아티팩트: `com.algorigo.library:peakcount` (버전은 `peakcount/build.gradle`의 `versionStr`, 현재 `1.0.0`)
 - 언어/스택: Kotlin + C++ (NDK, CMake)
-- 최소 Android 버전: 5.1 (API 22)
+- 최소 Android 버전: 6.0 (API 23). 사용하는 AndroidX(core 1.18+, appcompat 1.8, material 1.14)의 하한입니다.
 - 루트 프로젝트 이름: `PeakCountApp`
 
 ## 빌드
 
 ### 요구 사항
 
-- JDK 11 이상 (CI 이미지 기준. 로컬에서는 JDK 17로도 빌드됩니다)
-- Android SDK 34 (`peakcount`), 32 (`app`)
-- SDK Manager에서 설치한 NDK와 **CMake 3.18.1**
+- JDK 17 이상 (Gradle 9.9.3과 AGP 9.5.3의 실행 조건. 바이트코드 타깃은 Java 11입니다)
+- Android SDK 37 (`compileSdk`, 두 모듈 모두)
+- NDK `30.0.16248370`과 CMake `4.1.2`. 두 버전은 `build.gradle`에 고정되어 있고, SDK 라이선스에 동의한 환경이면 첫 빌드에서 AGP가 자동으로 설치합니다.
 
 ### Gradle 속성
 
@@ -128,4 +128,4 @@ git-flow 브랜치 전략(`master`, `develop`, `feature/*`, `release/X.Y.Z`)을 
 
 1. `peakcount/build.gradle`의 `versionStr`과 `app/build.gradle`의 `versionName`을 올립니다. 커밋 메시지 예: `version name 수정`
 2. `master`에 머지하면 CircleCI가 `./gradlew build` 후 `./gradlew publish`를 실행합니다. `release/*`, `hotfix/*` 브랜치에서는 `-SNAPSHOT` 버전으로 배포됩니다.
-3. 로컬에서 배포할 때는 `publish`가 AAR을 빌드하지 않으므로 `./gradlew :peakcount:assembleRelease`를 먼저 실행합니다.
+3. `publish`와 `publishToMavenLocal`은 release AAR을 직접 빌드하고, POM에 의존성을 기록합니다(`android.publishing.singleVariant("release")`).
