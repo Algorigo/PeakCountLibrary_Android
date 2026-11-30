@@ -1,6 +1,5 @@
 plugins {
     id 'com.android.library'
-    id 'org.jetbrains.kotlin.android'
 }
 
 def versionStr = '1.0.0'
@@ -8,11 +7,13 @@ def versionStr = '1.0.0'
 def getCurrentGitBranch() {
     def gitBranch = "Unknown branch"
     try {
-        def workingDir = new File("${project.projectDir}")
-        def result = 'git rev-parse --abbrev-ref HEAD'.execute(null, workingDir)
-        result.waitFor()
-        if (result.exitValue() == 0) {
-            gitBranch = result.text.trim()
+        def result = project.providers.exec {
+            commandLine 'git', 'rev-parse', '--abbrev-ref', 'HEAD'
+            workingDir = project.projectDir
+            ignoreExitValue = true
+        }
+        if (result.result.get().exitValue == 0) {
+            gitBranch = result.standardOutput.asText.get().trim()
         }
     } catch (e) {
     }
@@ -27,7 +28,6 @@ apply plugin: 'maven-publish'
 apply plugin: 'signing'
 
 group = "com.algorigo.library"
-archivesBaseName = "peakcount"
 if (getCurrentGitBranch().contains('master')) {
     version = versionStr
 } else {
@@ -35,38 +35,6 @@ if (getCurrentGitBranch().contains('master')) {
 }
 
 publishing {
-    publications {
-        mavenJava(MavenPublication) {
-            artifactId = archivesBaseName
-            pom {
-                name = 'Peak Count Library'
-                description = 'Peak Count Library for Android using Native respiration_detect_time_domain_cpp[https://github.com/Algorigo/respiration_detect_time_domain_cpp]'
-                url = 'https://github.com/Algorigo/PeakCountLibrary_Android'
-                artifact("$buildDir/outputs/aar/peakcount-release.aar")
-
-                licenses {
-                    license {
-                        name = 'The Apache Software License, Version 2.0'
-                        url = 'http://www.apache.org/licenses/LICENSE-2.0.txt'
-                    }
-                }
-
-                developers {
-                    developer {
-                        id = 'rouddy'
-                        name = 'Rouddy'
-                        email = 'rouddy@naver.com'
-                    }
-                }
-
-                scm {
-                    connection = 'scm:https://github.com/Algorigo/PeakCountLibrary_Android.git'
-                    developerConnection = 'scm:git:https://github.com/Algorigo/PeakCountLibrary_Android.git'
-                    url = 'https://github.com/Algorigo/PeakCountLibrary_Android'
-                }
-            }
-        }
-    }
     repositories {
         maven {
             url = version.endsWith('SNAPSHOT') ? NEXUS_SNAPSHOT_REPOSITORY_URL : NEXUS_REPOSITORY_URL
@@ -78,17 +46,56 @@ publishing {
     }
 }
 
-signing {
-    sign publishing.publications.mavenJava
+// AGP creates the "release" software component in afterEvaluate, so the publication
+// that uses it and the signing that refers to the publication are registered there too.
+afterEvaluate {
+    publishing {
+        publications {
+            mavenJava(MavenPublication) {
+                from components.release
+                artifactId = 'peakcount'
+                pom {
+                    name = 'Peak Count Library'
+                    description = 'Peak Count Library for Android using Native respiration_detect_time_domain_cpp[https://github.com/Algorigo/respiration_detect_time_domain_cpp]'
+                    url = 'https://github.com/Algorigo/PeakCountLibrary_Android'
+
+                    licenses {
+                        license {
+                            name = 'The Apache Software License, Version 2.0'
+                            url = 'http://www.apache.org/licenses/LICENSE-2.0.txt'
+                        }
+                    }
+
+                    developers {
+                        developer {
+                            id = 'rouddy'
+                            name = 'Rouddy'
+                            email = 'rouddy@naver.com'
+                        }
+                    }
+
+                    scm {
+                        connection = 'scm:https://github.com/Algorigo/PeakCountLibrary_Android.git'
+                        developerConnection = 'scm:git:https://github.com/Algorigo/PeakCountLibrary_Android.git'
+                        url = 'https://github.com/Algorigo/PeakCountLibrary_Android'
+                    }
+                }
+            }
+        }
+    }
+
+    signing {
+        sign publishing.publications.mavenJava
+    }
 }
 
 android {
-    compileSdk 34
+    compileSdk = 37
+    ndkVersion = '30.0.16248370'
     namespace = "com.algorigo.peakcount"
 
     defaultConfig {
-        minSdk 22
-        targetSdk 34
+        minSdk 23
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles "consumer-rules.pro"
@@ -108,24 +115,41 @@ android {
     externalNativeBuild {
         cmake {
             path "src/main/cpp/CMakeLists.txt"
-            version "3.18.1"
+            version = "4.1.2"
         }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_11
         targetCompatibility JavaVersion.VERSION_11
     }
-    kotlinOptions {
-        jvmTarget = '11'
+    testOptions {
+        targetSdk = 37
+    }
+    lint {
+        targetSdk = 37
+    }
+    publishing {
+        singleVariant("release")
+    }
+}
+
+kotlin {
+    // Published Kotlin metadata and the kotlin-stdlib dependency in the POM follow these
+    // settings rather than the compiler version, so consumers on Kotlin 2.1+ can compile
+    // against the AAR (a compiler reads metadata up to one release ahead).
+    coreLibrariesVersion = '2.2.21'
+    compilerOptions {
+        apiVersion = org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2
+        languageVersion = org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2
     }
 }
 
 dependencies {
 
-    implementation 'androidx.core:core-ktx:1.7.0'
-    implementation 'androidx.appcompat:appcompat:1.5.1'
-    implementation 'com.google.android.material:material:1.7.0'
+    implementation 'androidx.core:core-ktx:1.19.1'
+    implementation 'androidx.appcompat:appcompat:1.8.0'
+    implementation 'com.google.android.material:material:1.14.0'
     testImplementation 'junit:junit:4.13.2'
-    androidTestImplementation 'androidx.test.ext:junit:1.1.4'
-    androidTestImplementation 'androidx.test.espresso:espresso-core:3.5.0'
+    androidTestImplementation 'androidx.test.ext:junit:1.3.0'
+    androidTestImplementation 'androidx.test.espresso:espresso-core:3.7.0'
 }
